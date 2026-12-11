@@ -155,6 +155,47 @@ class Report:
 # Chain
 # --------------------------------------------------------------------------- #
 
+WALLET_DIR = os.path.expanduser("~/.bittensor/wallets")
+
+
+def autodetect_wallet(explicit: str | None) -> str:
+    """Pick the wallet without making the user look it up."""
+    if explicit:
+        return explicit
+    try:
+        names = sorted(d for d in os.listdir(WALLET_DIR)
+                       if os.path.isdir(os.path.join(WALLET_DIR, d)))
+    except FileNotFoundError:
+        sys.exit(f"No wallet directory at {WALLET_DIR}.\n"
+                 "This machine has no btcli wallet, so there is nothing to "
+                 "move from here.")
+    if not names:
+        sys.exit(f"{WALLET_DIR} is empty -- no wallets on this machine.")
+    if len(names) == 1:
+        print(f"wallet  : {names[0]}  (only one found, using it)")
+        return names[0]
+    sys.exit("Several wallets found; pick one with --wallet:\n  "
+             + "\n  ".join(names))
+
+
+def autodetect_hotkey(wallet_name: str, explicit: str | None) -> str | None:
+    """Any hotkey works -- the coldkey signs, the hotkey just builds the
+    wallet object -- so take the first rather than asking."""
+    if explicit:
+        return explicit
+    hk_dir = os.path.join(WALLET_DIR, wallet_name, "hotkeys")
+    try:
+        names = sorted(os.listdir(hk_dir))
+    except FileNotFoundError:
+        return None
+    if not names:
+        return None
+    if len(names) > 1:
+        print(f"hotkey  : {names[0]}  (of {len(names)}; signing is by "
+              f"coldkey, so this only builds the wallet object)")
+    return names[0]
+
+
 def connect(network: str, wallet_name: str, hotkey_name: str | None):
     try:
         import bittensor as bt
@@ -314,7 +355,8 @@ def main() -> int:
     ap = argparse.ArgumentParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--wallet", required=True)
+    ap.add_argument("--wallet", default=None,
+                help="wallet name; auto-detected if omitted")
     ap.add_argument("--hotkey", default=None)
     ap.add_argument("--network", default="finney")
     ap.add_argument("--execute", action="store_true",
@@ -329,7 +371,9 @@ def main() -> int:
     args = ap.parse_args()
 
     secrets = load_secrets()
-    _, sub, wallet = connect(args.network, args.wallet, args.hotkey)
+    wallet_name = autodetect_wallet(args.wallet)
+    hotkey_name = autodetect_hotkey(wallet_name, args.hotkey)
+    _, sub, wallet = connect(args.network, wallet_name, hotkey_name)
     coldkey = wallet.coldkeypub.ss58_address
 
     print(f"network : {args.network}")
